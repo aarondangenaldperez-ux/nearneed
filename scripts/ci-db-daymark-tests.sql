@@ -16,11 +16,9 @@ do $daymark$ begin
   end if;
   begin
     insert into public.spaces(name,kind,owner_id) values('Unauthorized household','household','10000000-0000-0000-0000-000000000002');
-  exception when others then
-    null;
+    raise exception 'Household creation unexpectedly succeeded';
+  exception when raise_exception then
+    if SQLERRM <> 'Household spaces require the Household plan' then raise; end if;
   end;
-  if exists(select 1 from public.spaces where name='Unauthorized household') then
-    raise exception 'A Free user must not create a household space';
-  end if;
 end $daymark$;
 reset role;rollback;
