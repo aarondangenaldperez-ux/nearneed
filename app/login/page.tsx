@@ -1,12 +1,88 @@
 import Link from "next/link";
-import {redirect} from "next/navigation";
-import {signIn,signUp} from "@/app/auth/actions";
-import {isSupabaseConfigured} from "@/lib/supabase/env";
-import {createClient} from "@/lib/supabase/server";
-type Props={searchParams:Promise<{error?:string;message?:string}>};
-const errors:Record<string,string>={"invalid-registration":"Enter a name, valid email, and a password with at least 10 characters.","registration-failed":"We couldn't create your account. The email may already be registered.","invalid-login":"Enter a valid email and password.","login-failed":"We couldn't sign you in. Check your details and try again.","confirmation-failed":"That confirmation link is missing or expired. Please sign in again."};
-export default async function LoginPage({searchParams}:Props){
- const p=await searchParams;if(isSupabaseConfigured()){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(user)redirect("/dashboard");}
- return <main className="auth-page"><section className="auth-layout"><div className="auth-aside"><Link className="wordmark" href="/">daymark<span>.</span></Link><div><span className="eyebrow">A CLEARER EVERYDAY</span><h1>Keep life<br/><em>in view.</em></h1><p>One place for the things you need to remember, manage, and make time for.</p></div><small>YOUR LIFE, ORGANIZED IN ONE PLACE.</small></div><div className="auth-panel"><Link className="mobile-wordmark wordmark" href="/">daymark<span>.</span></Link><span className="eyebrow">WELCOME TO DAYMARK</span><h2>Good to have you here.</h2><p className="auth-subtitle">Sign in or create an account to start organizing your day.</p>{!isSupabaseConfigured()&&<div className="notice notice-error">Authentication is not connected yet. Add your Supabase project URL and publishable key to the deployment environment.</div>}{p.message==="check-email"&&<div className="notice notice-success">Check your inbox for the confirmation link before signing in.</div>}{p.error&&<div className="notice notice-error" role="alert">{errors[p.error]??"Something went wrong. Please try again."}</div>}
- <form action={signIn} className="auth-form"><h3>Sign in</h3><label htmlFor="email">Email address</label><input id="email" name="email" type="email" autoComplete="email" maxLength={254} required/><label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" required/><button className="primary-button full-button" type="submit" disabled={!isSupabaseConfigured()}>Sign in ↗</button></form><div className="auth-divider"><span>NEW TO DAYMARK?</span></div><form action={signUp} className="auth-form signup-form"><h3>Create your account</h3><label htmlFor="displayName">Your name</label><input id="displayName" name="displayName" autoComplete="name" minLength={2} maxLength={60} required/><label htmlFor="newEmail">Email address</label><input id="newEmail" name="email" type="email" autoComplete="email" maxLength={254} required/><label htmlFor="newPassword">Create a password</label><input id="newPassword" name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required/><small>Use at least 10 characters. Email confirmation may be required.</small><button className="secondary-button full-button" type="submit" disabled={!isSupabaseConfigured()}>Create account ↗</button></form><Link className="back-link" href="/">← Back to Daymark</Link></div></section></main>;
+import { redirect } from "next/navigation";
+import { signIn, signUp } from "@/app/auth/actions";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
+
+type LoginPageProps = {
+  searchParams: Promise<{ error?: string; message?: string; service?: string }>;
+};
+
+const messages: Record<string, string> = {
+  "sign-in-required": "Sign in to continue.",
+  "invalid-registration": "Check your name, email, and password. Use at least 10 characters for your password.",
+  "registration-failed": "We couldn't create the account. Check the details or try another email.",
+  "invalid-login": "Enter a valid email and password.",
+  "login-failed": "We couldn't sign you in. Check your details and try again.",
+  "confirmation-failed": "That confirmation link is missing or expired. Request a new one.",
+  "pilot-closed": "New pilot accounts are currently closed. Registration is invite-only and managed by the project owner.",
+};
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = await searchParams;
+  const requestedServiceId = params.service ?? "";
+  const serviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedServiceId)
+    ? requestedServiceId
+    : "";
+
+  if (!isSupabaseConfigured()) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <Link className="brand" href="/"><span className="brand-mark">n</span>nearneed<span className="brand-period">.</span></Link>
+          <span className="eyebrow">ACCOUNT SETUP</span>
+          <h1>Authentication is not connected yet.</h1>
+          <p>NearNeed&apos;s account flow is prepared, but it needs a Supabase project URL and publishable key before it can create or sign in to accounts.</p>
+          <Link className="button button-dark" href="/">Back to NearNeed</Link>
+          <p className="auth-footnote">Do not send database passwords or secret keys in chat. Only the public publishable key belongs in the NEXT_PUBLIC environment variable.</p>
+        </section>
+      </main>
+    );
+  }
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const registrationOpen = Boolean(process.env.NEED_PILOT_INVITE_CODE);
+
+  if (user) {
+    redirect(serviceId ? "/dashboard?service=" + encodeURIComponent(serviceId) : "/dashboard");
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <Link className="brand" href="/"><span className="brand-mark">n</span>nearneed<span className="brand-period">.</span></Link>
+        <span className="eyebrow">EARLY PILOT ACCESS</span>
+        <h1>Welcome to NearNeed.</h1>
+        <p>Access is restricted to adults explicitly invited into a controlled pilot. Do not register if you are under 18.</p>
+        {params.message === "check-email" && <p className="notice notice-success" role="status">Check your email for the confirmation link before signing in.</p>}
+        {params.error && <p className="notice notice-error" role="alert">{messages[params.error] ?? "Something went wrong. Please try again."}</p>}
+        <div className="auth-columns">
+          <form action={signIn} className="auth-form">
+            <h2>Sign in</h2>
+            <input type="hidden" name="serviceId" value={serviceId} />
+            <label htmlFor="signin-email">Email</label>
+            <input id="signin-email" name="email" type="email" autoComplete="email" maxLength={254} required />
+            <label htmlFor="signin-password">Password</label>
+            <input id="signin-password" name="password" type="password" autoComplete="current-password" required />
+            <button className="button button-dark" type="submit">Sign in <span>↗</span></button>
+          </form>
+          {registrationOpen ? <form action={signUp} className="auth-form">
+            <h2>Create account</h2>
+            <label htmlFor="signup-name">Display name</label>
+            <input id="signup-name" name="displayName" autoComplete="name" minLength={2} maxLength={60} required />
+            <label htmlFor="signup-email">Email</label>
+            <input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} required />
+            <label htmlFor="signup-invite">Pilot invitation code</label>
+            <input id="signup-invite" name="inviteCode" type="password" autoComplete="off" maxLength={256} required />
+            <label htmlFor="signup-password">Password (10+ characters)</label>
+            <input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required />
+            <button className="button button-dark" type="submit">Create account <span>↗</span></button>
+          </form> : <div className="auth-form"><h2>Registration closed</h2><p>New accounts are invite-only. The project owner must configure the private pilot invite before registration can open.</p></div>}
+        </div>
+        <p className="auth-footnote">Never add an exact home address, government ID, phone number, or payment details to a public request. Pilot accounts and provider listings are not endorsements or safety guarantees.</p>
+        <Link className="text-link" href="/">← Back to homepage</Link>
+      </section>
+    </main>
+  );
 }
