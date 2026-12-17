@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nearneed-ci-${{ github.ref }}
+  group: daymark-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: nearneed_test
+          POSTGRES_DB: daymark_test
         ports:
           - 5432:5432
         options: >-
@@ -89,15 +89,15 @@ jobs:
         run: |
           psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/0001_initial_schema.sql
           psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/0002_customer_request_status_guard.sql
-          psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/0003_quote_acceptance_guard.sql
+          psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/0003_quote_acceptance_guard.sql\n          psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/0004_daymark_core.sql
       - name: Verify row-level security and required triggers
         run: |
           rls_count="$(psql "$DATABASE_URL" --tuples-only --no-align --command "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity;")"
           trigger_count="$(psql "$DATABASE_URL" --tuples-only --no-align --command "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('on_auth_user_created', 'quotes_close_request_after_accept', 'quotes_guard_acceptance');")"
           policy_count="$(psql "$DATABASE_URL" --tuples-only --no-align --command "SELECT count(*) FROM pg_policies WHERE schemaname = 'public';")"
-          test "$rls_count" -eq 7
-          test "$trigger_count" -eq 3
-          test "$policy_count" -eq 19
+          test "$rls_count" -eq 16
+          test "$trigger_count" -eq 4
+          test "$policy_count" -eq 34
 
       - name: Test customer/provider row-level access boundaries
         run: psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file scripts/ci-db-rls-tests.sql
