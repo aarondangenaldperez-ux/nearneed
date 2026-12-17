@@ -41,3 +41,37 @@ create policy "users update own notifications" on public.notifications for updat
 grant select,insert,update,delete on public.spaces,public.space_members,public.user_preferences,public.tasks,public.reminders,public.bills,public.subscriptions,public.calendar_events,public.notifications to authenticated;
 grant execute on function public.is_space_member(uuid),public.is_space_owner(uuid) to authenticated;
 commit;
+
+-- Plan assignment is an administrative operation until verified billing is added.
+create or replace function public.prevent_self_plan_change()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  if new.plan is distinct from old.plan and (select auth.uid()) is not null then
+    raise exception 'Plan changes are managed by Daymark administrators';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists profiles_plan_guard on public.profiles;
+create trigger profiles_plan_guard before update of plan on public.profiles
+for each row execute function public.prevent_self_plan_change();
+
+-- A free/Plus account cannot create or convert a space into a household space.
+create or replace function public.guard_household_space_plan()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare owner_plan text;
+begin
+  if new.kind = 'household' then
+    select p.plan into owner_plan from public.profiles p where p.id = new.owner_id;
+    if owner_plan <> 'household' then
+      raise exception 'Household spaces require the Household plan';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists spaces_household_plan_guard on public.spaces;
+create trigger spaces_household_plan_guard before insert or update of kind, owner_id on public.spaces
+for each row execute function public.guard_household_space_plan();
